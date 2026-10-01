@@ -9,6 +9,7 @@ import SentimentChart from "./components/SentimentChart.jsx";
 import FramingPanel from "./components/FramingPanel.jsx";
 import OmissionPanel from "./components/OmissionPanel.jsx";
 import BiasPanel from "./components/BiasPanel.jsx";
+import RewritePanel from "./components/RewritePanel.jsx";
 import ClusterPanel from "./components/ClusterPanel.jsx";
 import ArticleReader from "./components/ArticleReader.jsx";
 
@@ -25,6 +26,17 @@ function Section({ title, description, children }) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem("newslens-theme");
+      if (saved === "dark" || saved === "light") return saved;
+    } catch {}
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("newslens-theme", theme); } catch {}
+  }, [theme]);
   const [eventId, setEventId] = useState(null);
   const [eventLabel, setEventLabel] = useState("");
   const [data, setData] = useState(null); // { articles, entities, sentiment, framing, omission, bias }
@@ -43,10 +55,12 @@ export default function App() {
       api.framing(eventId),
       api.omission(eventId),
       api.bias(eventId),
+      api.rewrites(eventId),
       api.clusters(eventId),
+      api.neutralReport(eventId).catch(() => null),
     ])
-      .then(([articles, entities, sentiment, framing, omission, bias, clusters]) => {
-        setData({ articles, entities, sentiment, framing, omission, bias, clusters });
+      .then(([articles, entities, sentiment, framing, omission, bias, rewrites, clusters, neutralReport]) => {
+        setData({ articles, entities, sentiment, framing, omission, bias, rewrites, clusters, neutralReport });
         setEventLabel(articles[0]?.event_topic ?? String(eventId));
         setStatus("idle");
       })
@@ -57,14 +71,21 @@ export default function App() {
   }, [eventId]);
 
   const sources = data ? [...new Set(data.articles.map((a) => a.source))] : [];
-  const sourceColors = assignSourceColors(sources);
+  const sourceColors = assignSourceColors(sources, theme);
 
   return (
     <div className="app-shell">
       <header className="masthead">
         <div>
           <span className="eyebrow">Narrative Bias Desk</span>
-          <h1>NewsLens</h1>
+          <div className="brand-controls">
+            <h1>NewsLens</h1>
+            <button className="theme-toggle" type="button" aria-pressed={theme === "dark"}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              aria-label="Dark mode">
+              {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+          </div>
         </div>
         <EventPicker onEventReady={setEventId} />
       </header>
@@ -138,13 +159,23 @@ export default function App() {
           >
             <BiasPanel rows={data.bias} sourceColors={sourceColors} />
           </Section>
+
+          <Section
+            title="Bias-Neutral Synthesis & Rewrites"
+            description="A unified, multi-document bias-neutral report synthesized from all outlets, alongside sentence-level neutralizations."
+          >
+            <RewritePanel
+              rows={data.rewrites}
+              neutralReport={data.neutralReport}
+              sourceColors={sourceColors}
+            />
+          </Section>
         </>
       )}
 
       {!data && status === "idle" && (
         <p className="empty-state">
-          Type a live topic above to gather how different outlets are covering it right now — or
-          pick a curated BASIL event, or reopen one you've already run.
+          Pick a curated BASIL event to analyze, or reopen one you've already run.
         </p>
       )}
     </div>

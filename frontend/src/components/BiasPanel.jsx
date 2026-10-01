@@ -23,9 +23,8 @@ export default function BiasPanel({ rows, sourceColors }) {
           <div style={{ marginBottom: 8 }}>
             <SourceStamp source={source} color={sourceColors[source]} />
           </div>
-          {sentences.slice(0, 10).map((s, i) => (
+          {sentences.map((s, i) => (
             <div className="bias-row" key={i}>
-              <span className="bias-prob">{Math.round(s.probability * 100)}%</span>
               <span>{s.sentence}</span>
             </div>
           ))}

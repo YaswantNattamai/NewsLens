@@ -33,7 +33,14 @@ from sklearn.metrics import accuracy_score, f1_score
 from ingestion.basil_loader import BasilArticle
 from preprocessing.clean import to_sentences
 
-CHECKPOINTS = ["bert-base-uncased", "roberta-base", "distilbert-base-uncased"]
+CHECKPOINTS = [
+    "bert-base-uncased",
+    "roberta-base",
+    "distilbert-base-uncased",
+    "microsoft/deberta-v3-base",
+    "google/electra-base-discriminator",
+    "albert-base-v2",
+]
 
 
 @dataclass
@@ -73,14 +80,36 @@ def build_labeled_dataset(events: dict[str, list[BasilArticle]]) -> list[Labeled
     return rows
 
 
+def split_by_event(
+    rows: list[LabeledSentence], test_size: float = 0.2, seed: int = 42
+) -> tuple[list[LabeledSentence], list[LabeledSentence]]:
+    """
+    Split by EVENT (topic cluster), not just by article or sentence.
+    Articles covering the SAME event share the exact same names, topic entities,
+    and timeline. Splitting by article still allows topic leakage between train and test.
+    Splitting by event_id guarantees complete topic isolation:
+        set(train_events) & set(test_events) == set()
+    """
+    groups = [r.event_id for r in rows]
+    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
+    train_idx, test_idx = next(splitter.split(rows, groups=groups))
+    train_rows = [rows[i] for i in train_idx]
+    test_rows = [rows[i] for i in test_idx]
+
+    train_events = {r.event_id for r in train_rows}
+    test_events = {r.event_id for r in test_rows}
+    assert not (train_events & test_events), "Leakage detected: overlapping event_ids between train and test!"
+
+    return train_rows, test_rows
+
+
 def split_by_article(
     rows: list[LabeledSentence], test_size: float = 0.2, seed: int = 42
 ) -> tuple[list[LabeledSentence], list[LabeledSentence]]:
     """
-    Split by ARTICLE, not by sentence. Sentences from the same article are
-    too similar to each other (shared topic, shared author voice) —
-    splitting by sentence leaks information between train and test and
-    inflates reported accuracy.
+    Split by ARTICLE (retained for comparison/ablation).
+    Note: Sentences from different articles covering the same event still share topics.
+    Prefer split_by_event() for leak-free evaluation.
     """
     groups = [r.article_key for r in rows]
     splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
@@ -222,14 +251,18 @@ def load_classifier(model_dir: str):
             f"BIAS_MODEL_DIR at it (see README section 10)."
         )
 
-    tokenizer = AutoTokenizer.from_pretrained(model_dir)
-    model = AutoModelForSequenceClassification.from_pretrained(model_dir)
+    if os.path.isfile(os.path.join(model_dir, "feature_config.json")):
+        from analysis.fused_classifier import load_custom_classifier
+        tokenizer, model = load_custom_classifier(model_dir)
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(model_dir)
+        model = AutoModelForSequenceClassification.from_pretrained(model_dir)
     model.eval()
     _loaded_models[model_dir] = (tokenizer, model)
     return tokenizer, model
 
 
-def predict_bias(sentences: list[str], model_dir: str, batch_size: int = 16) -> list[dict]:
+def predict_bias(sentences: list[str], model_dir: str, batch_size: int = 16, event_sentences: list[str] | None = None) -> list[dict]:
     """
     Returns [{sentence, biased, probability}, ...] — `probability` is the
     model's confidence in whichever class it predicted (not necessarily
@@ -245,12 +278,24 @@ def predict_bias(sentences: list[str], model_dir: str, batch_size: int = 16) -> 
     tokenizer, model = load_classifier(model_dir)
     device = next(model.parameters()).device
     results = []
+    metadata = getattr(model, "feature_metadata", None)
+    if metadata:
+        from analysis.fused_classifier import notebook_features
+        features = notebook_features(sentences, metadata, event_sentences)
 
     for i in range(0, len(sentences), batch_size):
         batch = sentences[i:i + batch_size]
-        inputs = tokenizer(batch, truncation=True, padding=True, max_length=128, return_tensors="pt").to(device)
+        inputs = tokenizer(batch, truncation=True, padding="max_length" if metadata else True,
+                           max_length=metadata.get("max_length", 128) if metadata else 128,
+                           return_tensors="pt").to(device)
         with torch.no_grad():
-            logits = model(**inputs).logits
+            if metadata:
+                logits = model(inputs["input_ids"], inputs["attention_mask"],
+                               torch.as_tensor(features[i:i + batch_size], device=device))
+            else:
+                logits = model(**inputs).logits
+            if not torch.isfinite(logits).all():
+                raise RuntimeError("Bias classifier produced non-finite logits")
             probs = torch.softmax(logits, dim=-1)
             preds = torch.argmax(probs, dim=-1)
 
@@ -268,10 +313,14 @@ def run_bias_classifier_comparison(
     events: dict[str, list[BasilArticle]],
     output_root: str = "./bias_classifier_runs",
     checkpoints: list[str] = CHECKPOINTS,
+    split_mode: str = "event",
 ) -> list[dict]:
     """Runs the full RQ2 comparison locally/on Colab and returns the results table."""
     rows = build_labeled_dataset(events)
-    train_rows, test_rows = split_by_article(rows)
+    if split_mode == "event":
+        train_rows, test_rows = split_by_event(rows)
+    else:
+        train_rows, test_rows = split_by_article(rows)
     print("Train:", class_balance(train_rows))
     print("Test: ", class_balance(test_rows))
 

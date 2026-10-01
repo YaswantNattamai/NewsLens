@@ -11,6 +11,8 @@ data/
 scratch/
 
 # Large model checkpoints (do not commit to Git)
+models/
+bert_8ft/
 ingestion/roberta-base/
 ingestion/bert-base-uncased/
 ingestion/distilbert-base-uncased/
@@ -19,3 +21,11 @@ ingestion/distilbert-base-uncased/
 frontend/node_modules/
 frontend/dist/
 .eslintcache
+
+# Personal reports, study material, and editor state
+.claude/
+*_REPORT.md
+*STUDY_GUIDE.md
+NewsLens_Project_Report.docx
+FurtherInstructions*.md
+notebooks/zzzzzzzzzOld.ipynb

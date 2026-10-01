@@ -90,7 +90,11 @@ def list_event_ids(basil_dir: Path = BASIL_DATA_DIR) -> list[str]:
     return sorted(p.name for p in basil_dir.iterdir() if p.is_dir())
 
 
-def load_event(event_id: str, basil_dir: Path = BASIL_DATA_DIR) -> list[BasilArticle]:
+def load_event(
+    event_id: str,
+    basil_dir: Path = BASIL_DATA_DIR,
+    include_neutral: bool = False,
+) -> list[BasilArticle]:
     """Load all source articles (typically Fox / HuffPost / NYT) for one BASIL event."""
     event_dir = basil_dir / event_id
     if not event_dir.exists():
@@ -99,6 +103,8 @@ def load_event(event_id: str, basil_dir: Path = BASIL_DATA_DIR) -> list[BasilArt
     articles = []
     for json_path in sorted(event_dir.glob("*.json")):
         source = json_path.stem  # filename without extension, e.g. "fox"
+        if not include_neutral and source.lower() == "neutral":
+            continue
         with open(json_path, "r", encoding="utf-8") as f:
             article_json = json.load(f)
         articles.append(BasilArticle(
@@ -111,5 +117,21 @@ def load_event(event_id: str, basil_dir: Path = BASIL_DATA_DIR) -> list[BasilArt
     return articles
 
 
-def load_all_events(basil_dir: Path = BASIL_DATA_DIR) -> dict[str, list[BasilArticle]]:
-    return {eid: load_event(eid, basil_dir) for eid in list_event_ids(basil_dir)}
+def load_neutral_article(event_id: str, basil_dir: Path = BASIL_DATA_DIR) -> BasilArticle | None:
+    """Load the synthesized neutral.json article for a BASIL event if present."""
+    neutral_path = basil_dir / event_id / "neutral.json"
+    if not neutral_path.exists():
+        return None
+    with open(neutral_path, "r", encoding="utf-8") as f:
+        article_json = json.load(f)
+    return BasilArticle(
+        event_id=event_id,
+        source="neutral",
+        raw_text=_extract_text(article_json),
+        url=None,
+        bias_spans=[],
+    )
+
+
+def load_all_events(basil_dir: Path = BASIL_DATA_DIR, include_neutral: bool = False) -> dict[str, list[BasilArticle]]:
+    return {eid: load_event(eid, basil_dir, include_neutral=include_neutral) for eid in list_event_ids(basil_dir)}

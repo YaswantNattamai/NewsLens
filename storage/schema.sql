@@ -61,3 +61,16 @@ CREATE TABLE IF NOT EXISTS sentence_bias_predictions (
     probability FLOAT NOT NULL     -- model's confidence in the predicted class
 );
 CREATE INDEX IF NOT EXISTS idx_sentence_bias_article_id ON sentence_bias_predictions(article_id);
+
+-- Populated only if REWRITE_MODEL_DIR is configured and points at a fine-tuned
+-- LoRA adapter (see rewriting/rewrite.py). Contains neutral rewrites of sentences
+-- flagged as biased by the sentence_bias_predictions step.
+CREATE TABLE IF NOT EXISTS sentence_rewrites (
+    id SERIAL PRIMARY KEY,
+    article_id INT REFERENCES articles(id) ON DELETE CASCADE,
+    sentence TEXT NOT NULL,
+    rewritten_sentence TEXT NOT NULL,
+    biased_before BOOLEAN NOT NULL DEFAULT TRUE,
+    biased_after BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS idx_sentence_rewrites_article_id ON sentence_rewrites(article_id);

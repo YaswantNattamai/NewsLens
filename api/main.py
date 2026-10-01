@@ -248,6 +248,26 @@ def get_bias_predictions(event_id: int):
     return rows
 
 
+@app.get("/events/{event_id}/rewrites")
+def get_rewrites(event_id: int):
+    """
+    Rewritten versions of sentences the bias classifier flagged,
+    if REWRITE_MODEL_DIR was configured when the event was analyzed.
+    Returns an empty list (not an error) if it wasn't — same convention as /bias.
+    """
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT a.source, r.sentence, r.rewritten_sentence,
+                      r.biased_before, r.biased_after
+               FROM sentence_rewrites r
+               JOIN articles a ON a.id = r.article_id
+               WHERE a.event_id = %s
+               ORDER BY a.source, r.id""",
+            (event_id,),
+        ).fetchall()
+    return rows
+
+
 @app.get("/events/{event_id}/clusters")
 def get_narrative_clusters(event_id: int):
     """
@@ -258,4 +278,22 @@ def get_narrative_clusters(event_id: int):
         return cluster_event_sentences(event_id)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/events/{event_id}/neutral-report")
+def get_neutral_report(event_id: int):
+    """
+    Returns the multi-document bias-neutral synthesized news report for this event.
+    Reconciles selective omissions and framing across all sources into a single objective report.
+    """
+    with get_conn() as conn:
+        event = conn.execute("SELECT id, source_event_id, topic FROM events WHERE id = %s", (event_id,)).fetchone()
+        if not event:
+            raise HTTPException(status_code=404, detail="Event not found")
+        articles = conn.execute("SELECT source, clean_text, raw_text FROM articles WHERE event_id = %s", (event_id,)).fetchall()
+
+    from rewriting.synthesize import synthesize_neutral_report
+    basil_id = event["source_event_id"] if event["source_event_id"] and not event["source_event_id"].startswith("live:") else None
+    result = synthesize_neutral_report(articles, event_id=basil_id)
+    return result
 

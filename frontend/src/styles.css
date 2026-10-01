@@ -1,7 +1,9 @@
 :root {
+  color-scheme: light;
   /* --- color --- */
   --paper: #f5f3ee;
   --paper-raised: #fbfaf7;
+  --paper-sunken: #eeece6;
   --ink: #1c1b19;
   --ink-soft: #6e6a61;
   --rule: #dad5c8;
@@ -20,6 +22,41 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
   --radius: 3px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #15181d;
+  --paper-raised: #1e232b;
+  --paper-sunken: #111419;
+  --ink: #eeeae2;
+  --ink-soft: #b4b0a8;
+  --rule: #363d48;
+  --rule-strong: #525b68;
+  --wire-blue: #9ebef0;
+  --wire-blue-soft: #9ebef018;
+  --redline: #ee9598;
+  --redline-soft: #ee959818;
+  --moss: #adc79a;
+  --moss-soft: #adc79a18;
+}
+
+.brand-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.theme-toggle {
+  padding: 6px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+}
+.theme-toggle:hover { background: var(--wire-blue-soft); }
+
+:root[data-theme="dark"] .recharts-default-tooltip {
+  background-color: var(--paper-raised) !important;
+  border-color: var(--rule) !important;
+  color: var(--ink);
 }
 
 * {

@@ -86,3 +86,55 @@ def cluster_event_sentences(event_id: int, n_clusters: int = 4) -> list[dict]:
         })
 
     return clusters
+
+
+def cluster_sentences(sentences: list[str], n_clusters: int = 4) -> list[int]:
+    """
+    Assigns each sentence in a list to one of n_clusters using KMeans on MiniLM embeddings.
+    Returns a list of cluster integer indices corresponding 1:1 to the input sentences.
+    """
+    if not sentences:
+        return []
+    if len(sentences) <= n_clusters:
+        return list(range(len(sentences)))
+
+    model = get_model()
+    embeddings = model.encode(sentences)
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    embeddings = embeddings / np.where(norms == 0, 1e-9, norms)
+
+    kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init="auto")
+    kmeans.fit(embeddings)
+    return [int(lbl) for lbl in kmeans.labels_]
+
+
+def get_sentence_cluster_ids(
+    event_id: int | str | None = None,
+    sentences: list[str] | None = None,
+    n_clusters: int = 4,
+) -> dict[str, int]:
+    """
+    Returns a mapping from sentence string to cluster ID (0..n_clusters-1).
+    If `sentences` is provided directly, clusters those sentences.
+    Otherwise, queries DB for articles matching `event_id`.
+    """
+    if sentences is None:
+        if event_id is None:
+            raise ValueError("Either event_id or sentences must be provided.")
+        with get_conn() as conn:
+            articles = conn.execute(
+                "SELECT clean_text FROM articles WHERE event_id = %s",
+                (event_id,),
+            ).fetchall()
+        if not articles:
+            return {}
+        all_sents = []
+        for art in articles:
+            all_sents.extend(to_sentences(art["clean_text"]))
+        sentences = all_sents
+
+    if not sentences:
+        return {}
+
+    labels = cluster_sentences(sentences, n_clusters=n_clusters)
+    return {sent: label for sent, label in zip(sentences, labels)}

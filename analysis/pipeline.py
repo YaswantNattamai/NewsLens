@@ -21,12 +21,13 @@ from storage.db import get_conn, dumps
 # See analysis/bias_classifier.py and README section 10 for how to get one
 # (train on Kaggle, download the `final/` folder, point this at it).
 BIAS_MODEL_DIR = os.getenv("BIAS_MODEL_DIR")
+REWRITE_MODEL_DIR = os.getenv("REWRITE_MODEL_DIR")
 
 
 def analyze_event(event_id: int) -> None:
     with get_conn() as conn:
         articles = conn.execute(
-            "SELECT id, source, clean_text FROM articles WHERE event_id = %s",
+            "SELECT id, source, clean_text FROM articles WHERE event_id = %s ORDER BY source, id",
             (event_id,),
         ).fetchall()
 
@@ -65,16 +66,44 @@ def analyze_event(event_id: int) -> None:
     # --- bias classifier inference — OPTIONAL, skipped entirely if BIAS_MODEL_DIR
     # isn't set. Training (Kaggle) and inference (here) are separate steps on
     # purpose; this never trains anything itself. ---
+    predictions_by_source = {}
     if BIAS_MODEL_DIR:
         from analysis.bias_classifier import predict_bias
+        event_sentences = [sentence for data in per_source.values() for sentence in data["sentences"]]
+        event_predictions = predict_bias(event_sentences, BIAS_MODEL_DIR, event_sentences=event_sentences)
+        offset = 0
         with get_conn() as conn:
             for source, data in per_source.items():
-                predictions = predict_bias(data["sentences"], BIAS_MODEL_DIR)
+                count = len(data["sentences"])
+                predictions = event_predictions[offset:offset + count]
+                offset += count
+                predictions_by_source[source] = predictions
                 for p in predictions:
                     conn.execute(
                         """INSERT INTO sentence_bias_predictions (article_id, sentence, biased, probability)
                            VALUES (%s, %s, %s, %s)""",
                         (data["article_id"], p["sentence"], p["biased"], p["probability"]),
+                    )
+
+    # --- neutral rewriting — OPTIONAL, skipped if REWRITE_MODEL_DIR or BIAS_MODEL_DIR isn't set. ---
+    if REWRITE_MODEL_DIR and BIAS_MODEL_DIR:
+        from rewriting.rewrite import rewrite_batch
+        with get_conn() as conn:
+            for source, data in per_source.items():
+                preds = predictions_by_source.get(source, [])
+                biased_sents = [p["sentence"] for p in preds if p["biased"]]
+                if not biased_sents:
+                    continue
+                rewritten = rewrite_batch(biased_sents, REWRITE_MODEL_DIR)
+                replacements = dict(zip(biased_sents, rewritten))
+                rewritten_context = [replacements.get(sentence, sentence) for sentence in event_sentences]
+                re_preds = predict_bias(rewritten, BIAS_MODEL_DIR, event_sentences=rewritten_context)
+                for orig, rew, re_p in zip(biased_sents, rewritten, re_preds):
+                    conn.execute(
+                        """INSERT INTO sentence_rewrites
+                           (article_id, sentence, rewritten_sentence, biased_before, biased_after)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (data["article_id"], orig, rew, True, re_p["biased"]),
                     )
 
     # --- omission: reference weights across all sources in this event ---

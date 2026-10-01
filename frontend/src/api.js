@@ -31,5 +31,7 @@ export const api = {
   framing: (eventId) => request(`/events/${eventId}/framing`),
   omission: (eventId) => request(`/events/${eventId}/omission`),
   bias: (eventId) => request(`/events/${eventId}/bias`),
+  rewrites: (eventId) => request(`/events/${eventId}/rewrites`),
   clusters: (eventId) => request(`/events/${eventId}/clusters`),
+  neutralReport: (eventId) => request(`/events/${eventId}/neutral-report`),
 };

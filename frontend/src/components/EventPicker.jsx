@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 
-export default function EventPicker({ onEventReady }) {
+export default function EventPicker({ onEventReady, showLiveNews = false }) {
   const [basilIds, setBasilIds] = useState([]);
   const [loadedEvents, setLoadedEvents] = useState([]);
   const [selectedBasilId, setSelectedBasilId] = useState("");
@@ -62,7 +62,7 @@ export default function EventPicker({ onEventReady }) {
 
   return (
     <div>
-      <form className="picker live-picker" onSubmit={handleLiveSearch}>
+      {showLiveNews && <form className="picker live-picker" onSubmit={handleLiveSearch}>
         <input
           type="text"
           className="live-search"
@@ -74,7 +74,7 @@ export default function EventPicker({ onEventReady }) {
         <button type="submit" disabled={!liveQuery.trim() || status === "live"}>
           {status === "live" ? "Gathering coverage…" : "Analyze live"}
         </button>
-      </form>
+      </form>}
 
       <div className="picker">
         <select
@@ -120,7 +120,7 @@ export default function EventPicker({ onEventReady }) {
           event can take a minute or two while models load.
         </p>
       )}
-      {status === "live" && (
+      {showLiveNews && status === "live" && (
         <p className="picker-note">
           Searching recent coverage via GDELT, fetching each outlet's article, then running the
           full analysis — this can take 30–60s. Wire-copy duplicates are removed automatically.
