@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { assignSourceColors } from "./sourceColors.js";
 import EventPicker from "./components/EventPicker.jsx";
-import MethodologyNote from "./components/MethodologyNote.jsx";
 import DatelineStrip from "./components/DatelineStrip.jsx";
 import EntityTable from "./components/EntityTable.jsx";
 import SentimentChart from "./components/SentimentChart.jsx";
@@ -13,12 +12,11 @@ import RewritePanel from "./components/RewritePanel.jsx";
 import ClusterPanel from "./components/ClusterPanel.jsx";
 import ArticleReader from "./components/ArticleReader.jsx";
 
-function Section({ title, description, children }) {
+function Section({ title, children }) {
   return (
     <section className="section">
       <div className="section-head">
         <h2>{title}</h2>
-        <p className="section-desc">{description}</p>
       </div>
       {children}
     </section>
@@ -95,8 +93,6 @@ export default function App() {
 
       {data && status === "idle" && (
         <>
-          <MethodologyNote />
-
           <DatelineStrip
             eventLabel={eventLabel}
             articles={data.articles}
@@ -106,63 +102,52 @@ export default function App() {
           <p className="source-count-note">
             Comparing <strong>{sources.length}</strong>{" "}
             {sources.length === 1 ? "source" : "sources"}
-            {sources.length <= 2
-              ? " — few sources means a weaker signal; read the caveats above."
-              : " — more comparable coverage strengthens every signal below."}
           </p>
 
           <Section
             title="Raw Articles"
-            description="The original news text reported by each source, side-by-side."
           >
             <ArticleReader articles={data.articles} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Entities"
-            description="Canonicalized mentions, grouped by type, by source."
           >
             <EntityTable rows={data.entities} sources={sources} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Sentiment"
-            description="Automated estimate of each source's tone toward an entity — a model guess, not a fact; it can misread quotes and sarcasm. Diverges from 0 at center."
           >
             <SentimentChart rows={data.sentiment} sources={sources} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Framing"
-            description="How differently each pair phrases their most similar sentences — a lower bound on divergence, only weakly tied to human bias labels. Not a verdict. Click a pair."
           >
             <FramingPanel rows={data.framing} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Omission"
-            description="Share of the entity importance in THIS set of sources that each one doesn't mention — relative to the others shown, not a claim of deliberate suppression. Click a source."
           >
             <OmissionPanel rows={data.omission} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Narrative clusters"
-            description="Groups event sentences into thematic threads using KMeans to expose selective framing."
           >
             <ClusterPanel rows={data.clusters} sourceColors={sourceColors} />
           </Section>
 
           <Section
-            title="Bias signal"
-            description="Sentences the fine-tuned classifier flagged as biased, if one is configured."
+            title="Bias detected in the following sentences"
           >
             <BiasPanel rows={data.bias} sourceColors={sourceColors} />
           </Section>
 
           <Section
             title="Bias-Neutral Synthesis & Rewrites"
-            description="A unified, multi-document bias-neutral report synthesized from all outlets, alongside sentence-level neutralizations."
           >
             <RewritePanel
               rows={data.rewrites}
@@ -175,7 +160,7 @@ export default function App() {
 
       {!data && status === "idle" && (
         <p className="empty-state">
-          Pick a curated BASIL event to analyze, or reopen one you've already run.
+          No event selected.
         </p>
       )}
     </div>

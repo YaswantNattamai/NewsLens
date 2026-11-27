@@ -20,6 +20,8 @@ ingestion/distilbert-base-uncased/
 # Node modules & frontend builds
 frontend/node_modules/
 frontend/dist/
+artifacts/colab/*.zip
+.pytest_cache/
 .eslintcache
 
 # Personal reports, study material, and editor state
@@ -29,3 +31,8 @@ frontend/dist/
 NewsLens_Project_Report.docx
 FurtherInstructions*.md
 notebooks/zzzzzzzzzOld.ipynb
+
+# Duplicate model export and report build bundles
+deployment/
+TheBigDocument*.zip
+TheBigDocument/tectonic.exe

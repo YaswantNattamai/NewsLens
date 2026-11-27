@@ -153,7 +153,7 @@ def evaluate_system_on_dataset(
         raise ValueError(f"Unknown system: {system_name}")
 
     # Compute BLEU & ROUGE
-    bleu_res = sacrebleu.corpus_bleu(rewritten, [[t] for t in targets])
+    bleu_res = sacrebleu.corpus_bleu(rewritten, [targets])
     corpus_bleu = bleu_res.score
 
     r_scorer = rouge_scorer.RougeScorer(["rouge1", "rouge2", "rougeL"], use_stemmer=True)
@@ -342,7 +342,7 @@ def main():
     parser.add_argument(
         "--systems",
         nargs="+",
-        default=["flant5_lora", "gemini_zeroshot"],
+        default=["flant5_lora"],
         choices=["flant5_lora", "gemini_zeroshot"],
         help="Systems to evaluate",
     )

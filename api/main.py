@@ -283,8 +283,8 @@ def get_narrative_clusters(event_id: int):
 @app.get("/events/{event_id}/neutral-report")
 def get_neutral_report(event_id: int):
     """
-    Returns the multi-document bias-neutral synthesized news report for this event.
-    Reconciles selective omissions and framing across all sources into a single objective report.
+    Generate a source-grounded report using the installed Colab model artifact.
+    Generated reports require factual review; missing artifacts return unavailable.
     """
     with get_conn() as conn:
         event = conn.execute("SELECT id, source_event_id, topic FROM events WHERE id = %s", (event_id,)).fetchone()

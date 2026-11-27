@@ -8,6 +8,7 @@ in bulk ahead of time, per the "demo should feel instant" requirement in
 section 3).
 """
 import os
+from pathlib import Path
 from itertools import combinations
 
 from preprocessing.clean import to_sentences
@@ -22,6 +23,8 @@ from storage.db import get_conn, dumps
 # (train on Kaggle, download the `final/` folder, point this at it).
 BIAS_MODEL_DIR = os.getenv("BIAS_MODEL_DIR")
 REWRITE_MODEL_DIR = os.getenv("REWRITE_MODEL_DIR")
+if not REWRITE_MODEL_DIR and Path("models/rewriter/newslens_config.json").is_file():
+    REWRITE_MODEL_DIR = "models/rewriter"
 
 
 def analyze_event(event_id: int) -> None:

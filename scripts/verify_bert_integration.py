@@ -87,22 +87,8 @@ with TestClient(app) as client:
             response = client.get(f'/events/{event_id}/{endpoint}')
             assert response.status_code == 200, (endpoint, response.text)
 
-# Verify successful synthesis caching without sending article text to Gemini.
-import tempfile
-import rewriting.synthesize as synthesis
-with tempfile.TemporaryDirectory() as temporary:
-    cache = Path(temporary)
-    original_read, original_write = synthesis.get_cached_report, synthesis._write_cached_report
-    with patch.dict(os.environ, {'GEMINI_API_KEY': 'test-placeholder'}), \
-         patch('rewriting.synthesize.load_synthesis_model', return_value=(None, None)), \
-         patch('rewriting.synthesize.get_cached_report', side_effect=lambda eid: original_read(eid, cache)), \
-         patch('rewriting.synthesize._write_cached_report', side_effect=lambda eid, data: original_write(eid, data, cache)), \
-         patch('ingestion.gemini_neutralize.synthesize_event_report', return_value='Example neutral report.') as generate:
-        first = synthesis.synthesize_neutral_report([{'source': 'test', 'clean_text': 'Example input.'}], event_id='test')
-        second = synthesis.synthesize_neutral_report([{'source': 'test', 'clean_text': 'Example input.'}], event_id='test')
-        assert first['method'] == 'gemini_zeroshot' and second['method'] == 'cached'
-        assert generate.call_count == 1
-
+# Local generation is tested separately with fake models; this classifier check
+# must not invoke generation or read legacy teacher reports.
 import compileall
 for folder in ['analysis', 'api', 'ingestion', 'preprocessing', 'rewriting', 'storage', 'scripts']:
     assert compileall.compile_dir(str(ROOT / folder), quiet=1)
@@ -112,5 +98,5 @@ set_key(str(ROOT / '.env'), 'BIAS_MODEL_DIR', './bert_8ft')
 print(json.dumps({'checkpoint': 'bert_8ft', 'variant': metadata['variant'],
                   'sentences_checked': len(sentences), 'flagged_sentences': len(flagged),
                   'notebook_feature_parity': True, 'api_filter_verified': True,
-                  'read_endpoints_verified': True, 'report_cache_verified': True,
+                  'read_endpoints_verified': True, 'generation_excluded': True,
                   'environment_configured': True}, indent=2))
