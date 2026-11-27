@@ -1,0 +1,47 @@
+{
+  "config": {
+    "experiment_id": "rewriting_lora_r8_2epoch",
+    "task": "rewriting",
+    "base_model": "google/flan-t5-base",
+    "rank": 8,
+    "seed": 42,
+    "epochs": 2,
+    "learning_rate": 0.0002,
+    "batch_size": 4,
+    "gradient_accumulation_steps": 4,
+    "num_beams": 4,
+    "max_input_tokens": 256,
+    "max_new_tokens": 128,
+    "base_revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"
+  },
+  "data_hash": "dbad5a3d4320a67fb3c7c42dbf06b6258cdda3b800895ac360f2f8a4bf72ab4b",
+  "trainable_parameters": 884736,
+  "training_seconds": 3266.3087475130005,
+  "peak_gpu_bytes": 2314156544,
+  "gpu": "Tesla T4",
+  "python": "3.13.16",
+  "packages": {
+    "torch": "2.11.0+cu130",
+    "transformers": "4.57.3",
+    "peft": "0.18.0",
+    "datasets": "3.6.0",
+    "accelerate": "1.10.1"
+  },
+  "train_examples": 29573,
+  "train_overlong_skipped": 238,
+  "validation_loss_examples": 694,
+  "validation_loss_overlong_skipped": 4,
+  "export_probe_verified": true,
+  "results": [
+    {
+      "split": "validation",
+      "rouge1": 0.9669872453674726,
+      "rouge2": 0.9345174761741977,
+      "rougeL": 0.9669872453674726,
+      "sacrebleu": 93.62196161094751,
+      "examples": 698,
+      "failures": 0,
+      "generation_seconds": 596.4209067449992
+    }
+  ]
+}
