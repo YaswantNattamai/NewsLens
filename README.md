@@ -7,6 +7,37 @@ report synthesis.
 
 ## Run locally
 
+### This laptop (21 October 2026)
+
+The local `.env` points to the dedicated PostgreSQL `newslens` database.
+Credentials stay in `.env`. To create that database if absent and initialize
+its tables, run `.venv\Scripts\python.exe scripts/setup_local_db.py` after
+PostgreSQL is installed and running. Existing databases are retained.
+
+Open two PowerShell terminals in this folder:
+
+```powershell
+# Terminal 1
+.\start-backend.ps1
+# Terminal 2
+.\start-frontend.ps1
+```
+
+Open http://127.0.0.1:5173. Stop each server with Ctrl+C.
+The startup scripts resolve paths relative to this folder and avoid copied
+`pip`/`uvicorn`/`npm` launchers that may reference the previous laptop.
+This laptop's existing environment uses Python 3.13 and newer packages than
+the original pins below. Do not reinstall the old `requirements.txt` into it.
+Keep the original Python 3.11 instructions below for a separate legacy setup.
+The proposed generation work and Kaggle handoff are in `llmDoc.txt`.
+`requirements-laptop.txt` records the installed environment. The analysis pipeline
+has been checked with the local BERT checkpoint on a BASIL event; optional
+training scripts and fresh Gemini generation have not been verified with these
+versions. With both servers running, repeat the read-only smoke check using
+`.venv\Scripts\python.exe scripts/check_local_app.py --event-id 1`.
+
+### Original clean installation
+
 Use Python 3.11, Node.js 18+, and PostgreSQL. From the project root:
 
 ```powershell
@@ -96,6 +127,8 @@ Select a GPU; enable Internet for downloading dependencies and pretrained models
 | `roberta_test.ipynb`, `bert_test.ipynb`, `deberta_test.ipynb` | Kaggle | Text-only vs eight-feature fusion |
 | Corresponding `*_test_colab.ipynb` files | Colab | Same experiment with Colab upload/download controls |
 | `Roberta_colab_ft4.ipynb` | Colab | Text-only vs four-feature RoBERTa |
+| `notebooks/roberta_8ft.ipynb` | Colab | Fused-only RoBERTa, eight features (Pipeline 2) |
+| `notebooks/bert_4ft.ipynb`, `notebooks/deberta_4ft.ipynb` | Colab | Fused-only BERT/DeBERTa, four features (Pipeline 1) |
 
 Each test notebook compares both variants and provides separate ZIP download
 cells containing complete checkpoints. Runs use seed 42, an 80/20 event split,
@@ -103,6 +136,13 @@ three epochs, learning rate 2e-5, and no feature standardization. The final epoc
 is evaluated once, so exported weights match the reported results. DeBERTa test
 notebooks additionally use FP32 guards and AdamW epsilon 1e-6; lower the batch
 size and enable gradient checkpointing if GPU memory is insufficient.
+
+The three fused-only notebooks accept an uploaded `basil.zip` and skip baseline
+training and output. They keep the same split, learning rate, epochs, feature
+extraction and complete checkpoint format, and provide one model ZIP download
+containing the results CSV. `deberta_4ft.ipynb` defaults to batch size 4 with
+gradient checkpointing, FP32 and AdamW epsilon 1e-6 for the prior memory and
+numerical issues. This batch size differs from the BERT/RoBERTa runs.
 
 Saved executed runs are in `notebooks/`:
 
@@ -114,23 +154,31 @@ These runs differ in feature count and DeBERTa batch size, so they are not fully
 controlled backbone comparisons. The older fused, baseline, and rewriting
 notebooks are retained for reproducible training workflows.
 
-## Optional rewriting and report synthesis
+## Local LLM rewriting and report synthesis
 
-Set `REWRITE_MODEL_DIR` only when a trained Flan-T5 LoRA adapter is available.
-With both classifier and rewriter configured, flagged sentences are rewritten
-and classified again. Without the adapter, analysis still works and rewrites
-remain empty.
+The Colab suite and instructions are in [notebooks/llm_colab/README.md](notebooks/llm_colab/README.md).
+It includes eight controlled baseline/LoRA experiments, a target preparation and
+review notebook, a comparison/final-test notebook, and a separate report prototype.
+For the quickest running report panel, start with notebook 10; it exports a
+pretrained baseline without fine-tuning or reviewed targets. No training or notebook
+execution takes place on the laptop. Upload `artifacts/colab/newslens_colab_data.zip`
+when a Colab notebook prompts for data.
 
-`GET /events/{id}/neutral-report` first checks saved BASIL reports, then a local
-seq2seq model under `models/synthesizer`, then Gemini when `GEMINI_API_KEY` is set.
-Successful Gemini BASIL reports are saved as `data/basil_neutral_reports/<id>.json`.
-Live reports are currently not cached. Failed generations are not cached.
-Reanalyzing BASIL does not invalidate its saved report; remove its local cache
-file if the article inputs changed and a new report is needed.
+After Colab training, install each selected export with:
 
-Generation requires a configured local model or API access. Missing configuration
-and quota failures are reported in the report panel; classification is separate.
-Generated text should be checked for factual preservation and attribution.
+```powershell
+.venv\Scripts\python.exe scripts/install_llm_artifact.py path\to\export.zip
+```
+
+The installer configures `REWRITE_MODEL_DIR` or `SYNTHESIS_MODEL_DIR`. Restart the
+backend, then reanalyze events for sentence rewrites. Reports use the installed
+local synthesis model. The runtime supports merged seq2seq artifacts and PEFT
+adapters with a cached base model; merged Colab exports are self-contained.
+Report serving no longer calls Gemini or uses its historical report cache.
+Missing artifacts return an explicit unavailable state. Old teacher caches are
+retained solely as unreviewed data candidates. New local report caches track
+source content and artifact identity. Generation quality remains unverified until
+trained exports and held-out results are available.
 
 ## Validation and interpretation
 
@@ -151,7 +199,7 @@ meanings across events. Feature fusion is not guaranteed to improve performance.
 .venv\Scripts\python.exe -m scripts.evaluate_framing
 # Generation evaluations require their datasets/models/API configuration
 .venv\Scripts\python.exe -m scripts.evaluate_rewriting
-.venv\Scripts\python.exe -m scripts.evaluate_synthesis
+.venv\Scripts\python.exe -m scripts.evaluate_synthesis --model-dir models/synthesizer
 # Frontend production check
 cd frontend
 node node_modules/vite/bin/vite.js build

@@ -1,0 +1,455 @@
+NewsLens: data augmentation plan for sentence-level bias detection
+Prepared: 22 October 2026
+Scope: planning only. No augmentation, annotation changes, notebook execution,
+model training, model switching or application changes are part of this document.
+
+1. Objective and recommendation
+
+Improve detection of biased sentences, especially recall, while maintaining
+useful precision on original, human-annotated news. More generated sentences
+are not themselves an improvement. Test whether new linguistic variation helps
+beyond class weighting, repeated exposure to existing examples and extra training.
+
+Start with RoBERTa plus four features, the strongest saved overall run, and a
+matched text-only control. First audit labels and freeze evaluation. Then compare
+small amounts of reviewed, bias-preserving paraphrases against unaugmented,
+class-weighted and oversampling controls. Delay eight-feature and quote-feature
+experiments until the augmentation method has demonstrated value.
+
+All future generation and training should run on Colab. Do not execute notebooks
+or train augmentation/classifier models on the laptop. Proposed deliverables below
+are future work, not files or experiments created by this planning task.
+
+2. Evidence from the existing project
+
+Read the saved code and outputs in these notebooks without executing cells:
+  notebooks/Roberta_colab_4ft_trained.ipynb
+  notebooks/roberta_8ft_trained.ipynb
+  notebooks/bert_4ft_trained.ipynb
+  notebooks/bert_test_colab_8ft_trained.ipynb
+  notebooks/deberta_4ft_trained.ipynb
+  notebooks/deberta_colab_8ft_trained.ipynb
+  notebooks/basil_dataset_analysis.ipynb
+
+Also inspected the root classifier notebook variants; the three quote-feature
+notebooks under newExperiments/Experiment1; the BASIL loader; classifier labeling,
+splitting and custom inference; classifier metadata and CSV files; README,
+PROJECT_REPORT, review2_presentation, integration notes and BASIL EDA summary.
+The LLM-generation suite is a separate task and is not classifier training data.
+
+Saved classifier results (percentages, rounded from notebook output):
+Variant                       Accuracy   Bias F1   Precision   Recall   Macro F1
+RoBERTa text-only                 80.35     53.30       55.69    51.10      70.43
+RoBERTa four-feature              81.62     53.44       60.14    48.08      70.99
+RoBERTa eight-feature             81.56     52.04       60.58    45.60      70.31
+BERT text-only                    80.35     48.90       56.93    42.86      68.37
+BERT four-feature                 80.29     49.14       56.63    43.41      68.46
+BERT eight-feature                80.11     48.28       56.20    42.31      67.98
+DeBERTa text-only                 79.81     38.08       58.19    28.30      63.01
+DeBERTa four-feature              78.30     27.42       51.52    18.68      57.33
+DeBERTa eight-feature             80.77     49.28       58.49    42.58      68.71
+
+Interpretation:
+- Saved runs contain 8,222 sentences: 6,563 training sentences from 80 events
+  and 1,659 test sentences from 20 events. Overall positive rate is 19.57%;
+  test has 364 positives and 1,295 negatives, or 21.94% positive. These are
+  sentence labels, not the count of annotated spans.
+- Always predicting non-biased gives about 78.06% accuracy on this test set.
+  Bias-class F1 and precision/recall therefore matter more than accuracy alone.
+- RoBERTa four-feature recall is 175/364 = 48.08%, so 189 annotated positive
+  sentences are missed. This identifies an aggregate problem; do not use those
+  historical test sentences as augmentation seeds or development examples.
+- The deployed BERT eight-feature checkpoint has 154 true positives, 210 false
+  negatives, 120 false positives and 1,175 true negatives. It is the integrated
+  model, not the strongest saved research model.
+- These are single-run historical comparisons. DeBERTa runs use smaller actual
+  batches and FP32/memory safeguards; raw feature counts also differ. They do
+  not establish that more features or one backbone consistently wins.
+- Root feature_ablation_results.csv contains empty metric entries. The older
+  ingestion/bias_classifier_results.csv uses different row counts (6,655/1,567);
+  do not merge it with the current notebook table as one controlled experiment.
+
+The three newExperiments/Experiment1 quote notebooks have no executed cells or
+saved outputs. Their code adds an is_quoted feature, train-only StandardScaler,
+class-weighted loss, a roughly 64/16/20 event split and validation checkpoint
+selection. These are proposed changes, not measured improvements. Their quote
+regex requires a complete quoted span within one sentence; it can miss quotes
+spanning sentence boundaries. Do not equate its flag with BASIL's annotation
+quote metadata. Their scaled five-feature exports are also incompatible with
+the current loader, which accepts unstandardized four/eight-feature metadata.
+
+3. Label audit before generating data
+
+The current label rule is a case-insensitive match of annotation text inside a
+sentence. A sentence without a match is labelled 0. This does not establish that
+it is universally neutral. Raw annotations retain bias type, target, polarity,
+quote and speaker information, but the shared BiasSpan representation discards
+some of that information. Preserve it in the future augmentation audit records.
+
+Audit original TRAINING data for:
+- Annotations that fail to match any sentence, cross-sentence spans, repeated
+  short phrases, Unicode/whitespace differences and empty annotation text.
+- Correct use of raw 'text'/'txt' fields and the actual lexical/informational
+  labels. Verify offset-to-text mapping before using start/end positions.
+- Sentences whose bias-bearing phrase is beyond the 128-token encoder cutoff.
+  Count truncation separately by class, outlet, bias type and quotation status.
+- Exact/near duplicates, syndicated passages and related events crossing splits.
+- Whether multiple annotations make a sentence lexical, informational or both.
+
+Use an initial stratified audit of approximately 200 original training sentences,
+including positives, unmatched negatives, quotations, long sentences and multiple
+outlets. Review disagreements independently and adjudicate with written reasons.
+Estimate label-quality issues before assuming sample count is the main problem.
+
+Keep raw labels immutable. If corrections are warranted, version a corrected
+dataset and rerun BOTH corrected-only and corrected-plus-augmentation baselines.
+Label correction, longer context and a different sentence splitter are separate
+interventions, not evidence that augmentation worked.
+
+The local EDA reports 72% informational spans and 42% of biased spans inside
+quotes. These are span-level proportions, not class balance or sentence-level
+subgroup counts. Recompute training-only subgroup counts before allocating data.
+
+4. Split and leakage policy
+
+Preserve the existing 20 test events using bert_8ft/split_manifest.json as the
+manifest to verify. The historical test has already been evaluated repeatedly;
+call it a historical held-out benchmark, not a newly untouched final test.
+
+For this augmentation study, use 64 training and 16 validation events from the
+remaining 80. This aligns with the intended quote-experiment split proportions,
+but write/verify actual IDs rather than assuming two split implementations match.
+Do not reuse the LLM suite's 70/10/20 manifest without explicitly changing this
+protocol. New classifier runs must all use the SAME classifier manifest.
+
+Use fixed grouped development folds within the 80 non-test events if budget
+permits. The historical test is for one final, frozen comparison. Seek an
+independent compatible external evaluation for stronger generalization evidence.
+
+Rules:
+- Split original events first. Generate variants only from training events.
+- Keep all sources, sentences, variants and counterfactuals of a parent event
+  together. A child inherits its parent's event/article/sentence lineage.
+- Never augment validation or test data, use them as prompt demonstrations,
+  retrieve them as generation context, or use their labels to accept candidates.
+- Detect duplicates before splitting. Any cross-split duplicate resolution must
+  be documented and frozen; rerun all arms against the same version. Never move
+  held-out material into training to improve a score.
+- Use fixed text-similarity filters to block training/held-out near duplicates
+  without exposing held-out labels/content to the generator. The evaluator may
+  perform this sanitation separately; do not tune filters on test outcomes.
+- Mine difficult examples using out-of-fold predictions from TRAINING events.
+  Validation can select aggregate settings, but its individual mistakes must
+  not be recycled as augmentation seeds in the same benchmark.
+
+5. Prioritized augmentation methods
+
+A. Conservative, bias-preserving paraphrases: primary method
+Generate at most two candidates per selected positive training sentence. Protect
+the annotated bias-bearing phrase and preserve its strength, stance and target.
+Edit surrounding wording only when the bias judgment remains defensible.
+Preserve facts, entities, quantities, negation, modality, uncertainty, quotation
+boundaries, speaker and attribution. Use original training-article context when
+needed; do not ask for a 'neutral rewrite' when inheriting a positive label.
+
+For informational bias, the surrounding event/article evidence is often essential.
+Do not assume that retaining one annotated phrase preserves the label. If a
+reviewer cannot confirm the informational-bias judgment after the edit, reject
+the candidate. Permit augmentation only for the subset that can be validated.
+Keep both lexical and informational categories visible in the acceptance report.
+
+Include a smaller pool of reviewed hard negatives: critical but factual reporting,
+attributed statements, negative events and neutral descriptions containing the
+same entities/topics. Negative sentiment or a quotation alone is not bias.
+Do not automatically inherit a negative label from an unannotated original.
+
+B. Back-translation: separate comparator
+Translate training sentences through one fixed pivot language and back to
+English. Treat outputs as candidates, not automatic label-preserving examples.
+Reject edits that soften loaded language, alter stance, change negation, remove
+attribution or change factual details. Named placeholders may protect entities,
+but their restoration and the final sentence still require validation. Do not
+mix multiple pivots in the first comparison or claim translation adds real events.
+
+C. Reviewed contrastive pairs: second-stage method
+Create a small pair from a clear lexical-bias example: original positive plus a
+minimally edited, independently reviewed negative candidate. Optionally add a
+reviewed positive edit of a factual negative. Preserve the event facts and avoid
+invented accusations. Label changes require review; a neutralization model or
+lower classifier score is not a ground-truth negative label.
+
+This method is deliberately label-changing. Do not blend it with label-preserving
+paraphrases without recording which mechanism produced each example. Informational
+bias may survive lexical neutralization, so exclude ambiguous cases from this arm.
+Treat paired variants as ordinary labelled examples initially; adding a pairwise
+contrastive loss would be a separate modeling experiment.
+
+D. Entity substitution / topical diversity: optional later study
+Only consider coherent substitutions that preserve entity roles, references and
+the bias mechanism. A training-only abstract/anonymized variant is safer than
+assigning real people fabricated statements. Cross-article substitutions must be
+event-consistent if event features are used. Mark all such examples synthetic;
+they must never become news reports or fabricated factual evidence in the app.
+
+Do not prioritize random deletion, unrestricted synonym replacement, word-order
+swaps or punctuation injection. They can erase the very cue being classified or
+create grammar/quote artifacts. A mild EDA arm is optional as a literature baseline,
+not the default recipe. Generic augmentation has not consistently improved
+pretrained Transformer classifiers [R1, R2]. No accuracy/F1 gain is guaranteed.
+
+6. Generator and review protocol
+
+Use one fixed open-model generator checkpoint/revision on Colab for the primary
+pilot. Select it after a small quality/VRAM check; Flan-T5-base may be a cheap
+candidate but is not assumed to preserve bias reliably. Do not use the existing
+neutral-rewriting checkpoint unchanged to generate positive examples. Do not
+fine-tune the generator on validation/test articles or reference reports.
+
+Record the exact prompt, model revision, decoding settings and seed. Suggested
+pilot: request two candidates per parent with mild, controlled variation, then
+retain at most one. Generator stochasticity must be fixed or recorded. If open
+models fail review, reduce scope to human edits rather than accepting bad output.
+
+Planned prompt requirements:
+  Input: training sentence, available local article context, reviewed label,
+  bias type, protected evidence span, target and quote/speaker information.
+  Instruction: produce one minimal paraphrase preserving the specified bias
+  judgment and all factual/attribution constraints. Return candidate text only.
+  For negative seeds, independently confirm absence of the specified bias instead
+  of asserting that all unannotated material is neutral.
+
+Acceptance pipeline:
+1. Reject malformed, empty, unchanged or duplicate outputs.
+2. Check protected spans/targets, names, numbers, negation and quote boundaries.
+3. Check the classifier's actual 128-token view retains the label-bearing evidence.
+   Do not silently keep a positive label when that evidence has been truncated.
+4. Apply semantic-similarity and edit-distance checks as screening aids. Similarity
+   is not proof of equivalent bias, meaning or factuality; thresholds are selected
+   using a training-only pilot before the comparative experiment.
+5. Human review for meaning, facts, bias category and label validity. Fully review
+   the small first pilot. Double-review a stratified subset, adjudicate conflicts,
+   and report agreement and rejection reasons. For larger batches, audit every
+   batch and bias/source/quote subgroup; discard batches with unresolved drift.
+6. Save accepted, rejected and disputed candidates separately with provenance.
+
+The existing classifier can flag suspicious candidates for inspection but must
+not be the sole acceptance judge. That would preferentially reinforce its own
+mistakes and prevent difficult valid examples from entering training.
+
+7. Amount, distribution and sample weighting
+
+Pilot target: approximately 200 ACCEPTED candidates, not an inflated generation
+count: around 150 bias-preserving positives and 50 reviewed hard negatives.
+This is a proposed budget; actual accepted counts depend on reviewer capacity
+and the training partition's eligible examples. Do not fill quotas with poor edits.
+
+For the main study use accepted synthetic-positive budgets of 0.25 and 0.50 times
+the number of ORIGINAL training positives. Initially cap candidates at one per
+parent, distribute across events/outlets/bias types/quote status, and keep synthetic
+data a minority of total training exposure. Choose the hard-negative quota from
+training-only audit needs and freeze it; record realized class ratios in every arm.
+Do not force a 50/50 class distribution by generating many similar positives.
+
+Calculate class weights from original training labels and hold them fixed across
+matched augmentation arms. Compare duplicate oversampling at the SAME positive/
+negative exposure budget as synthetic data, rather than letting class frequency
+explain the entire result. Do not combine class weighting, aggressive oversampling
+and synthetic balancing without an explicit factorial control.
+
+Optional later weighting: assign total family weight 1 across a parent and its
+children, or use an explicit synthetic loss weight below 1. This is an additional
+ablation, not something silently enabled only for the best-performing arm.
+
+8. Engineered-feature handling and deployment compatibility
+
+Four features are raw PERSON/ORG/GPE counts and signed sentiment confidence.
+Recompute them on every edited sentence using the same extractors, revisions,
+token limits and feature order. Do not copy parent features: paraphrases can
+change NER and sentiment outputs even when reviewers preserve the meaning.
+Keep no-standardization behavior for the first four-feature study. Introducing
+scaling is a separate factor. Any scaler is fitted on original training data
+only, versioned, exported and reproduced in serving.
+
+If testing quote flags later, recompute flags from candidate text with the frozen
+quote detector. Do not substitute BASIL annotation metadata at inference time;
+it will not be available for unseen live articles. Keep quote-feature architecture,
+scaling and loss choices identical in the augmented and unaugmented comparisons.
+
+Eight features add four event-local MiniLM/KMeans membership indicators. Do not
+append synthetic variants to an event and refit clusters casually: that changes
+the features of original sentences and confounds augmentation with a new context.
+
+Proposed eight-feature follow-up: fit each event's four clusters on ORIGINAL event
+sentences only, with frozen source order, normalization, seed and n_init; map
+augmented children to the closest original centroid. Validation/test may use their
+own original event's unlabeled article context, matching existing inference, but
+never labels or cross-event pooled clustering. Parent centroid labels cannot be
+blindly copied. Verify original-row parity with the current notebook/runtime;
+cluster IDs remain arbitrary across events and are not universal bias categories.
+
+The current custom loader supports raw four/eight-feature models only. A scaled
+five-feature quote model would need a separate future loader/export change.
+Do not deploy a new model until tokenizer, label mapping, dimensions, feature
+order, scaling, threshold and exported weights pass parity checks. This plan does
+not alter the existing BERT checkpoint or the application configuration.
+
+9. Controlled experiment design
+
+First fix the dataset/split/label version, architecture, feature protocol,
+learning rate, input length, optimizer, effective batch size, checkpoint rule,
+threshold-selection rule and evaluation code. Use RoBERTa four-feature as the
+primary architecture; test text-only transfer after choosing the augmentation
+recipe on validation. Do not select a backbone by new test scores.
+
+Suggested primary arms, all on the same 64/16/20 event manifest:
+  A0: Original data, unweighted cross entropy.
+  A1: Original data, class-weighted cross entropy.
+  A2: A1 plus duplicate oversampling matching A3's exposure/class mix.
+  A3: A1 plus reviewed bias-preserving paraphrases, 0.25 positive budget.
+  A4: A1 plus reviewed bias-preserving paraphrases, 0.50 positive budget.
+  A5: A1 plus reviewed back-translations, matching A3's accepted-data budget.
+  A6: A1 plus reviewed lexical contrastive pairs, matching A3 where feasible.
+  A7: Best validation-selected mixture, only after individual methods are assessed.
+
+For A4, also compare a duplicate arm matched to its larger exposure budget if it
+is a serious candidate. Match subtype/outlet/parent allocations as far as possible.
+Do not call differently sized accepted sets a pure method comparison. A3 versus
+A1 tests the practical augmentation package; A3 versus A2 tests diversity beyond
+repetition/class mix. Isolate hard-negative augmentation in a follow-up if the
+combined package succeeds, rather than attributing the gain solely to positives.
+
+Start with A0/A1/A2/A3 for seed 42 as the lowest-cost pilot. Screen larger recipes
+using validation only. Confirm A1, the matched duplicate control and the strongest
+augmentation recipe using seeds 42, 43 and 44, then optionally expand to BERT,
+DeBERTa, text-only and eight-feature variants. Do not run every combination first.
+
+Use three epochs and learning rate 2e-5 as starting values from the saved runs,
+but select checkpoints on validation bias-class F1 under one fixed rule. This is
+a new protocol; historical fixed-final-epoch results remain a separate reference.
+If memory requires smaller microbatches, match effective batch size with gradient
+accumulation and document remaining numerical/backbone differences.
+
+Control training compute: the primary comparison should use a predefined matched
+optimizer-update/token-exposure budget, with original-parent sampling recorded.
+An augmented dataset trained for the same epoch count receives more updates.
+Report the usual same-epochs setting separately as a practical secondary study;
+do not mistake extra compute for an augmentation effect. Save original versus
+synthetic sample exposures, steps, token counts and wall-clock/GPU costs.
+
+Choose any decision threshold using validation only. Report both the conventional
+0.5 threshold and each arm's threshold selected by the same predefined validation
+criterion. Use out-of-fold development predictions if threshold/checkpoint tuning
+becomes extensive. Keep natural validation/test prevalence unchanged.
+
+10. Evaluation and acceptance
+
+Primary: positive-class F1 on ORIGINAL sentences, plus precision and recall.
+Secondary: macro F1, PR-AUC from positive probabilities, accuracy, confusion matrix,
+calibration/threshold behavior and recall at a predefined precision requirement.
+Choose an acceptable precision requirement before examining new test outcomes;
+do not improve recall simply by labelling almost everything biased.
+
+Report source-specific, lexical/informational/both, quote/non-quote and length
+subgroups with sample sizes. Some subgroup labels exist only for annotated
+positive spans; use conditional recall for those groups rather than inventing
+negative subtype labels or reporting unsupported per-subtype precision.
+
+Use per-seed results and mean/standard deviation. Compute paired bootstrap
+differences by EVENT, not by treating correlated sentences or synthetic siblings
+as independent. Clarify that event bootstrap and across-seed variability answer
+different questions. Review multiple-comparison effects and avoid selecting a
+winner from dozens of test runs. Evaluate all frozen final arms in one pass.
+
+Proposed practical target: a repeatable gain of at least 2 absolute percentage
+points in validation bias F1 over the strongest matched non-generative control,
+without a material precision or subgroup-recall regression. This is a decision
+target, not a forecast or a claim of statistical significance. Freeze numerical
+regression tolerances before final evaluation. Mixed/negative results are valid.
+If only accuracy improves, or recall increases while precision collapses, do not
+declare success. Inspect learning curves and rejected candidates before scaling.
+
+11. External data and generalization: separate from synthetic augmentation
+
+BABE is a candidate expert-annotated word-choice-bias dataset [R3]. Its label
+definition does not cover every BASIL informational-bias case. First audit task
+compatibility, duplicates, article/topic groups and permitted data use. Initially
+use it as a separately reported external test for text-only/four-feature models.
+Do not manufacture eight-feature event clusters from unrelated BABE sentences.
+
+If later adding BABE training data, call it cross-dataset enrichment and compare
+it separately against synthetic augmentation. Preserve its own test partition
+and never train on examples previously used as an external test. Similarly,
+GDELT articles are unlabeled retrieval material; a trusted annotation process is
+needed before using them for classifier training/evaluation. WNC neutral edits
+and generated report text are not automatic BASIL binary bias labels.
+
+12. Future records, notebooks and outputs
+
+Proposed candidate schema:
+  id, parent_id, event_id, article_id, source, original_text, candidate_text,
+  original_label, proposed_label, bias_types, protected_spans, target,
+  quote_status, speaker, augmentation_method, generator_id/revision,
+  prompt_version, generation_seed/settings, split, source_hash,
+  factuality_checks, similarity/edit statistics, reviewer_ids, decision,
+  rejection_reason, final_label, feature_version and token/truncation flags.
+
+Proposed future Colab workflow, distinct from notebooks/llm_colab:
+  augmentation/00_audit_labels_and_freeze_splits.ipynb
+  augmentation/01_generate_and_review_candidates.ipynb
+  augmentation/02_original_and_resampling_controls.ipynb
+  augmentation/03_paraphrase_budget_comparison.ipynb
+  augmentation/04_backtranslation_and_contrastive_comparison.ipynb
+  augmentation/05_multiseed_final_evaluation.ipynb
+These are names for later implementation, not notebooks created now.
+
+Expected research outputs: original-data/split manifests and hashes; immutable
+candidate lineage; reviewed accepted/rejected data; feature caches; exact run
+configs and package/model revisions; per-example probabilities and seed metrics;
+event-paired uncertainty intervals; PR curves; subgroup tables; and reviewed
+false-positive/false-negative examples. Generated sentences stay out of the
+dashboard's original article corpus and out of evaluation references.
+
+13. Recommended order and stopping points
+
+1. Audit training labels, metadata, truncation and duplicates; freeze split/version.
+2. Rerun A0 and A1 with validation. Establish whether class weighting and threshold
+   calibration already address the recall problem without synthetic data.
+3. Generate/review a 200-example training-only pilot; measure cost and acceptance.
+4. Compare A1/A2/A3 under matched exposure and compute budgets.
+5. Expand to the 0.50 budget or alternative methods only if validation merits it.
+6. Confirm selected comparisons across three seeds; freeze thresholds and choices.
+7. Evaluate the historical BASIL test and compatible independent data; report
+   limits openly. Only then consider a separately authorized deployment change.
+
+Stop or revise the method if edits frequently change labels, informational-bias
+judgments cannot be validated, duplicates dominate, minority outlets deteriorate,
+or improvements disappear against the matched repetition/compute control.
+The first goal is valid additional supervision, not the largest possible dataset.
+
+14. Research references checked for this plan
+
+[R1] Wei and Zou (2019), EDA: Easy Data Augmentation Techniques for Boosting
+Performance on Text Classification Tasks. Background for simple perturbations;
+its findings are not a promise of gains for this Transformer bias task.
+https://aclanthology.org/D19-1670/
+
+[R2] Longpre et al. (2020), How Effective is Task-Agnostic Data Augmentation for
+Pretrained Transformers? Supports treating augmentation benefit as an empirical
+question rather than assuming EDA/back-translation will help.
+https://aclanthology.org/2020.findings-emnlp.394/
+
+[R3] Spinde et al. (2021), Neural Media Bias Detection Using Distant Supervision
+With BABE - Bias Annotations By Experts. External-data option, with task-mapping
+and split safeguards required.
+https://aclanthology.org/2021.findings-emnlp.101/
+https://github.com/Media-Bias-Group/Neural-Media-Bias-Detection-Using-Distant-Supervision-With-BABE
+
+[R4] Kobayashi (2018), Contextual Augmentation: Data Augmentation by Words with
+Paradigmatic Relations. Background for label-compatible contextual substitutions;
+not evidence of a measured improvement in NewsLens.
+https://aclanthology.org/N18-2072/
+
+[R5] Joshi and He (2022), An Investigation of the (In)effectiveness of
+Counterfactually Augmented Data. Motivation for separate controlled evaluation
+of label-changing edits and generalization, rather than assuming benefit.
+https://aclanthology.org/2022.acl-long.256/

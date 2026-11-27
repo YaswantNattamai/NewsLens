@@ -1,0 +1,138 @@
+NewsLens: LLM implementation details
+
+1. Tasks and architecture
+
+Sentence rewriting and multi-source synthesis use separate Flan-T5-base
+checkpoints. The existing BERT sentence classifier remains independent.
+Both tasks support standalone merged seq2seq artifacts or PEFT adapters with a
+locally cached base checkpoint. Colab exports merged models by default.
+
+rewriting/contracts.py defines the shared prompt version, rewrite prefix,
+source normalization, token-budgeted evidence selection and numeric audit cues.
+The exact source is embedded in every generated Colab notebook, preventing
+training/inference prompt drift.
+
+Sentence input: 'neutralize: ' followed by the original sentence.
+Sentence output: a minimally edited suggestion preserving facts and attribution.
+Runtime preserves overlong originals rather than silently truncating them.
+
+Synthesis input: complete sentences selected under equal per-source quotas,
+labelled with source and sentence IDs. Reports must preserve factual details,
+attribute disagreements and avoid unsupported additions. Evidence selection is
+a deterministic lead-sentence baseline, not a fact verifier. Partial coverage
+is returned to the UI; generated claims still require human review.
+
+2. Controlled experiment matrix
+
+01_rewriting_base.ipynb           Base model, no task-specific fine-tuning
+02_rewriting_lora_r8.ipynb        Rank 8, alpha 16, seed 42
+03_rewriting_lora_r16.ipynb       Rank 16, alpha 32, seed 42
+04_rewriting_lora_r8_seed43.ipynb Rank 8, alpha 16, seed 43
+05_synthesis_base.ipynb           Base model, no task-specific fine-tuning
+06_synthesis_lora_r8.ipynb        Rank 8, alpha 16, seed 42
+07_synthesis_lora_r16.ipynb       Rank 16, alpha 32, seed 42
+08_synthesis_lora_r8_seed43.ipynb Rank 8, alpha 16, seed 43
+
+00_synthesis_targets_and_review.ipynb prepares/reviews report targets.
+09_compare_and_final_test.ipynb compares results and evaluates frozen exports.
+10_report_prototype_FIRST.ipynb exports a pretrained synthesis baseline without
+training or reviewed targets. This is the shortest path to a working report
+panel, not a fine-tuned research result. It is stored outside research runs.
+Install its export with --allow-baseline. For a fine-tuned rewriting model,
+start with notebook 02. Fine-tuned synthesis needs reviewed targets then 06.
+All eleven notebooks are in notebooks/llm_colab and remain unexecuted locally.
+
+Fixed training settings: google/flan-t5-base, q/v LoRA targets, dropout 0.05,
+learning rate 2e-4, maximum five epochs, per-device batch 2, eight gradient
+accumulation steps, FP32 and gradient checkpointing. Validation loss selects
+the checkpoint with patience two. Generation is deterministic with four beams.
+Rewriting token limits: 256 input / 128 output. Synthesis: 1024 / 256.
+Rank comparisons keep alpha/r=2. Seed 43 is a limited repeat of rank 8;
+additional seeds are needed for strong training-variance conclusions.
+
+3. Data preparation and target review
+
+scripts/prepare_llm_colab.py packages only whitelisted data into
+artifacts/colab/newslens_colab_data.zip without loading models or training.
+WNC splits after exact normalized text deduplication:
+29,811 training, 698 validation, 999 test pairs.
+Held-out examples take precedence. Page/revision IDs are absent from the
+existing JSONL, so page-level isolation has not been established.
+
+BASIL splits: 70 training, 10 validation, 20 test events. The test partition
+matches the existing classifier manifest. Source articles stay grouped by event.
+All cached report drafts are initially unreviewed synthetic supervision.
+Notebook 00 can draft missing targets with open Flan-T5-large, then provides an
+editor displaying selected evidence and original articles for manual review.
+Each accepted target requires reviewed=true, a reviewer name, matching source
+hash and nonempty target. Test references should be reviewed independently.
+Targets must be supported by the evidence packet used during model training.
+
+Synthesis experiments reject incomplete reviewed splits. Data signatures and
+an immutable base-model revision are persisted in Drive across configurations.
+Changing targets/settings requires a separate suite and new comparisons.
+One hundred BASIL events provide a pilot synthesis experiment, not evidence of
+broad generalization. Synthetic references remain synthetic after human review.
+
+4. Colab workflow
+
+Open each notebook in Colab and select a GPU runtime. Upload the prepared data
+ZIP when prompted. Notebooks embed the shared runner and preprocessing; no repo
+clone or secret upload is required. Drive stores data, checkpoints and results
+under MyDrive/NewsLens_LLM. For an immediate report prototype begin with notebook 10; for controlled
+rewriting experiments begin with 01 and 02. Complete
+synthesis target review in 00 before 05-08. Run 09 for comparisons.
+
+The runner refuses CPU execution. No notebooks or training are run locally.
+Actual Colab GPU compatibility, memory requirements and training quality require
+the first Colab run. Package versions are fixed by the setup cell; preserve the
+Colab GPU runtime's PyTorch. Resume interrupted LoRA training using a saved
+checkpoint path. Completed runs are protected against accidental overwrites.
+
+5. Evaluation and research artifacts
+
+Validation supports model selection. Final testing is opt-in after decisions
+are frozen and uses exported checkpoints without retraining or report caches.
+A predeclared comparison may test all fixed configurations once; do not tune
+subsequently against those test results.
+
+Outputs include ROUGE-1/2/L, corpus SacreBLEU, per-example predictions, failures,
+trainable parameter counts, training/generation time and peak GPU memory.
+Numeric preservation cues are audit aids, not factuality measures. WNC overlong
+examples are excluded from loss with counts recorded; generation evaluation
+retains the full split and counts input-budget failures. Synthesis validation
+references must fit the shared output limit before starting comparisons.
+
+Notebook 09 produces metrics.csv, paired_comparisons.csv, blind_review.csv and
+its separate mapping key. Paired bootstrap uses events for synthesis and
+sentences for WNC; it does not quantify training-seed uncertainty. Human review
+must independently assess factual support, attribution, material coverage,
+editorial language and critical errors. Similarity scores do not prove neutrality.
+No experiment results or model quality improvements are fabricated/pre-filled.
+
+6. Export and application integration
+
+Colab verifies merged-artifact reload before scoring and exports deployment/
+with model weights, tokenizer, config and newslens_config.json. Run metadata
+records exact model revision, prompt version, data hash, settings and packages.
+Adapter copies are also retained in each trained run's Drive directory.
+
+scripts/install_llm_artifact.py validates/extracts a downloaded export ZIP,
+preserves existing destinations and updates REWRITE_MODEL_DIR or
+SYNTHESIS_MODEL_DIR in local configuration. Baselines require --allow-baseline.
+After installation restart the backend; reanalyze events for sentence rewrites.
+
+rewriting/local_model.py validates task/version/token settings and loads local
+artifacts only. rewriting/rewrite.py handles batch edits.
+rewriting/synthesize.py generates reports without any Gemini fallback or legacy
+teacher-cache lookup. Report cache keys include source content, artifact files
+and configuration. Evaluation bypasses cache. Errors/unavailable responses carry
+an empty report field and separate message; UI displays only successful outputs.
+Cached reports expose local-model provenance and input coverage.
+
+scripts/build_multi_article_dataset.py materializes reviewed frozen splits.
+scripts/evaluate_synthesis.py accepts explicit local artifacts and bypasses caches;
+the preferred final-test execution path is notebook 09 on Colab.
+Tests use fake models and static notebook parsing, not local model training.
+
+Detailed run/install instructions: notebooks/llm_colab/README.md.
