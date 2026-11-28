@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS bias_scores (
 CREATE INDEX IF NOT EXISTS idx_bias_scores_event_id ON bias_scores(event_id);
 
 -- Populated only if BIAS_MODEL_DIR is configured and points at a fine-tuned
--- checkpoint (see analysis/bias_classifier.py + README section 10) — this
+-- checkpoint (see analysis/bias_classifier.py + README "Connect a trained bias classifier") — this
 -- is the RQ2 classifier's *inference* output, separate from the training
 -- code that produces the checkpoint in the first place. If no model is
 -- configured, this table simply stays empty and the /bias endpoint returns

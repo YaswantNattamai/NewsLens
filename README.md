@@ -124,11 +124,11 @@ Select a GPU; enable Internet for downloading dependencies and pretrained models
 
 | Notebook | Platform | Experiment |
 |---|---|---|
-| `roberta_test.ipynb`, `bert_test.ipynb`, `deberta_test.ipynb` | Kaggle | Text-only vs eight-feature fusion |
-| Corresponding `*_test_colab.ipynb` files | Colab | Same experiment with Colab upload/download controls |
+| `roberta_test.ipynb` | Kaggle | Text-only vs eight-feature fusion (RoBERTa) |
+| `bert_test_colab.ipynb`, `deberta_test_colab.ipynb`, `roberta_test_colab.ipynb` | Colab | Text-only vs eight-feature fusion, with Colab upload/download controls |
 | `Roberta_colab_ft4.ipynb` | Colab | Text-only vs four-feature RoBERTa |
-| `notebooks/roberta_8ft.ipynb` | Colab | Fused-only RoBERTa, eight features (Pipeline 2) |
-| `notebooks/bert_4ft.ipynb`, `notebooks/deberta_4ft.ipynb` | Colab | Fused-only BERT/DeBERTa, four features (Pipeline 1) |
+| `notebooks/roberta_8ft_trained.ipynb` | Colab | Fused-only RoBERTa, eight features (Pipeline 2) |
+| `notebooks/bert_4ft_trained.ipynb`, `notebooks/deberta_4ft_trained.ipynb` | Colab | Fused-only BERT/DeBERTa, four features (Pipeline 1) |
 
 Each test notebook compares both variants and provides separate ZIP download
 cells containing complete checkpoints. Runs use seed 42, an 80/20 event split,
@@ -140,15 +140,15 @@ size and enable gradient checkpointing if GPU memory is insufficient.
 The three fused-only notebooks accept an uploaded `basil.zip` and skip baseline
 training and output. They keep the same split, learning rate, epochs, feature
 extraction and complete checkpoint format, and provide one model ZIP download
-containing the results CSV. `deberta_4ft.ipynb` defaults to batch size 4 with
+containing the results CSV. `deberta_4ft_trained.ipynb` defaults to batch size 4 with
 gradient checkpointing, FP32 and AdamW epsilon 1e-6 for the prior memory and
 numerical issues. This batch size differs from the BERT/RoBERTa runs.
 
 Saved executed runs are in `notebooks/`:
 
-- `Roberta_colab_4ft_trained.ipynb`
-- `bert_test_colab_8ft_trained.ipynb`
-- `deberta_colab_8ft_trained.ipynb`
+- `Roberta_colab_4ft_trained.ipynb`, `roberta_8ft_trained.ipynb`
+- `bert_test_colab_8ft_trained.ipynb`, `bert_4ft_trained.ipynb`
+- `deberta_colab_8ft_trained.ipynb`, `deberta_4ft_trained.ipynb`
 
 These runs differ in feature count and DeBERTa batch size, so they are not fully
 controlled backbone comparisons. The older fused, baseline, and rewriting
@@ -179,6 +179,18 @@ Missing artifacts return an explicit unavailable state. Old teacher caches are
 retained solely as unreviewed data candidates. New local report caches track
 source content and artifact identity. Generation quality remains unverified until
 trained exports and held-out results are available.
+
+**Current local models (27 November 2026).** `models/rewriter` is notebook 02
+(`rewriting_lora_r8_2epoch`, LoRA rank 8 merged into Flan-T5-base; WNC validation
+sacreBLEU 93.6 vs 71.2 for the untuned base in notebook 01). Synthesis
+fine-tuning (notebooks 06-08) is still ongoing. The notebook 10 pretrained
+prototype was exported and its reload verified on Colab (reported in the project
+report), but the folder now in `models/synthesizer` (assembled 3 November 2026)
+holds a copy of the rewriter weights, not that export. Reports served locally
+since then, including the two in `data/local_report_cache`, came from the
+rewriter weights. Its `newslens_config.json` now says so, and the report panel
+shows that note. Reinstall the notebook 10 export, or a trained synthesis
+export, to replace it.
 
 ## Validation and interpretation
 

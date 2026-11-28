@@ -44,6 +44,7 @@ def synthesize_neutral_report(articles, event_id=None, model_dir=None, *, use_ca
         result.update(report=report, word_count=len(report.split()), method="local_model",
                       artifact_id=identity, experiment=config.get("experiment_id"),
                       trained=config.get("trained", False), prototype=config.get("prototype", False),
+                      model_note=config.get("note"),
                       coverage=coverage, latency_seconds=round(time.perf_counter() - start, 3))
         if use_cache:
             import tempfile

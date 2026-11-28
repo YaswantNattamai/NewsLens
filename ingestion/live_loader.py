@@ -34,6 +34,7 @@ GDELT query and each article page; `readability-lxml` extracts body text.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 import time
 from dataclasses import dataclass, field
 
@@ -58,6 +59,14 @@ MIN_ARTICLE_CHARS = 400
 # Above this cosine similarity two bodies from different outlets are treated
 # as the same wire copy, and the later one is dropped.
 WIRE_COPY_SIM = 0.95
+
+# Two articles cover the same story above this cosine similarity of their
+# openings. Measured: three outlets on one BASIL story score 0.66-0.73;
+# six unrelated results for "artificial intelligence" score at most 0.35.
+SAME_STORY_SIM = 0.5
+
+# Article pages are fetched concurrently; each can take up to 20 s.
+FETCH_WORKERS = 8
 
 
 @dataclass
@@ -231,6 +240,33 @@ def _dedup_wire_copy(articles: list[LiveArticle]) -> list[LiveArticle]:
     return kept
 
 
+def _same_story(articles: list[LiveArticle]) -> list[LiveArticle]:
+    """
+    Keep only the largest group of articles about the same story.
+
+    A keyword search returns everything mentioning the words, e.g. for
+    "artificial intelligence": an Air Force hack, Nvidia investing advice and
+    a documentary. Comparing those as one "event" is meaningless. We pick the
+    article with the most same-story neighbours (cosine >= SAME_STORY_SIM on
+    the first 1,500 characters) and keep it plus those neighbours, in the
+    original (known-outlets-first) order. Returns fewer than 2 articles when
+    no two results cover the same story.
+    """
+    from sentence_transformers import util
+    from analysis.framing import get_model
+
+    embs = get_model().encode([a.raw_text[:1500] for a in articles], show_progress_bar=False)
+    sim = util.cos_sim(embs, embs).numpy()
+    neighbours = [
+        [j for j in range(len(articles)) if j != i and sim[i, j] >= SAME_STORY_SIM]
+        for i in range(len(articles))
+    ]
+    best = max(range(len(articles)), key=lambda i: (len(neighbours[i]), -i))
+    keep = sorted([best] + neighbours[best])
+    log.info("same-story group: %d of %d articles", len(keep), len(articles))
+    return [articles[i] for i in keep]
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -269,14 +305,16 @@ def fetch_live_event(
         key=lambda c: (c["info"].lean == LEAN_UNKNOWN, lean_rank(c["info"].lean)),
     )
 
-    # --- fetch bodies until we have enough usable sources, keeping names unique ---
+    # --- fetch a larger pool in parallel: some will be paywalled or empty, and
+    #     many will be about OTHER stories that merely share the keywords. ---
+    pool = candidates[:max(3 * max_sources, 15)]
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as executor:
+        bodies = list(executor.map(lambda c: _extract_body(c["hit"].get("url", "")), pool))
+
     articles: list[LiveArticle] = []
     used_names: set[str] = set()
-    for cand in candidates:
-        if len(articles) >= max_sources:
-            break
+    for cand, body in zip(pool, bodies):
         info, hit = cand["info"], cand["hit"]
-        body = _extract_body(hit.get("url", ""))
         if len(body) < MIN_ARTICLE_CHARS:
             continue
 
@@ -296,6 +334,13 @@ def fetch_live_event(
         ))
 
     articles = _dedup_wire_copy(articles)
+    if len(articles) >= 2:
+        articles = _same_story(articles)[:max_sources]
+        if len(articles) < 2:
+            raise LiveIngestError(
+                f"The articles found for “{query}” are about different stories. "
+                f"Try a more specific search, e.g. add a name, place or event."
+            )
 
     if len(articles) < 2:
         raise LiveIngestError(

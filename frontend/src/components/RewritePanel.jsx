@@ -48,15 +48,25 @@ function parseReportWithProofs(rawReport, sources = [], evidenceText = "") {
   return { cleanReport, proofs };
 }
 
-export default function RewritePanel({ rows, neutralReport, sourceColors }) {
+// Whitespace-insensitive, so a rewrite that only re-spaces the sentence counts as unchanged.
+const sameText = (a, b) => (a || "").split(/\s+/).join(" ").trim() === (b || "").split(/\s+/).join(" ").trim();
+
+export default function RewritePanel({ rows: allRows, neutralReport, reportLoading = false, sourceColors }) {
+  // Only show rewrites that actually changed the flagged sentence.
+  const rows = (allRows || []).filter((r) => !sameText(r.sentence, r.rewritten_sentence));
   const successful = ["local_model", "cached_local_model"].includes(neutralReport?.method);
   const hasReport = successful && neutralReport.report && neutralReport.report.trim();
   const hasRows = rows && rows.length > 0;
 
+  const loadingNote = reportLoading && !hasReport && (
+    <p className="loading-state">Generating report… this can take a minute on CPU.</p>
+  );
+
   if (!hasReport && !hasRows) {
+    if (loadingNote) return loadingNote;
     return (
       <p className="empty-state">
-        {neutralReport?.message || "Train and install the Colab synthesis or rewriting model to enable generated reports and edits."}
+        {neutralReport?.message || "No flagged sentence was changed by the sentence rewriter for this event."}
       </p>
     );
   }
@@ -79,7 +89,8 @@ export default function RewritePanel({ rows, neutralReport, sourceColors }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {!hasReport && neutralReport?.message && <p className="empty-state">{neutralReport.message}</p>}
+      {loadingNote}
+      {!hasReport && !reportLoading && neutralReport?.message && <p className="empty-state">{neutralReport.message}</p>}
       {/* 1. Multi-Document Bias-Neutral Synthesis Report */}
       {hasReport && (
         <div
@@ -163,7 +174,9 @@ export default function RewritePanel({ rows, neutralReport, sourceColors }) {
               Generated from source evidence; check facts and attribution against the original articles.
               {neutralReport.coverage?.partial_coverage && " Input was shortened to fit the model; some source sentences were excluded."}
               {neutralReport.experiment && ` Model: ${neutralReport.experiment}.`}
-              {neutralReport.trained === false && " Pretrained baseline; not fine-tuned for this task."}
+              {neutralReport.model_note
+                ? ` ${neutralReport.model_note}`
+                : neutralReport.trained === false && " Pretrained baseline; not fine-tuned for this task."}
             </p>
           </div>
 

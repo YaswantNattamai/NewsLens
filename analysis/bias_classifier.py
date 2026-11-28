@@ -5,9 +5,9 @@ trained, not used off the shelf, because it's the one place labeled data
 
 This module is the reusable core logic (labeling, article-level split,
 train/evaluate for one checkpoint). It's deliberately backend-agnostic about
-*where* it runs — see `newslens_bias_classifier_kaggle.ipynb` for a
-self-contained notebook version of the same logic wired up for Kaggle's
-GPU + dataset-mount environment, and `run_bias_classifier_comparison()`
+*where* it runs — see the `*_test_colab.ipynb` notebooks for a
+self-contained notebook version of the same logic wired up for a
+cloud GPU environment, and `run_bias_classifier_comparison()`
 at the bottom for running it locally/on Colab.
 
 LABELING METHOD — read this before trusting results:
@@ -248,7 +248,7 @@ def load_classifier(model_dir: str):
         raise FileNotFoundError(
             f"BIAS_MODEL_DIR '{model_dir}' does not exist. Download a checkpoint's "
             f"`final/` folder from the Kaggle notebook's Output tab and point "
-            f"BIAS_MODEL_DIR at it (see README section 10)."
+            f"BIAS_MODEL_DIR at it (see the README, 'Connect a trained bias classifier')."
         )
 
     if os.path.isfile(os.path.join(model_dir, "feature_config.json")):

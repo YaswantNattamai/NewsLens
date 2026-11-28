@@ -21,6 +21,30 @@ from storage.db import get_conn, init_schema
 # event within this window unless the caller explicitly asks to refresh.
 LIVE_CACHE_TTL_HOURS = 6
 
+# Narrative clusters are recomputed from sentence embeddings, which is slow
+# on CPU. Cache them per event; cleared whenever the event is (re)analyzed.
+_cluster_cache: dict[int, list[dict]] = {}
+_digest_cache: dict[int, dict] = {}
+
+
+def _analyze_or_rollback(event_id: int) -> None:
+    """
+    Run the analysis pipeline. If it fails, remove the event's freshly
+    inserted articles (cascading to any results) so the event is never left
+    loaded-but-unanalyzed, then report the failure instead of a bare 500.
+    """
+    _cluster_cache.pop(event_id, None)
+    _digest_cache.pop(event_id, None)
+    try:
+        analyze_event(event_id)
+    except Exception as e:
+        with get_conn() as conn:
+            conn.execute("DELETE FROM articles WHERE event_id = %s", (event_id,))
+        raise HTTPException(
+            status_code=500,
+            detail=f"Analysis failed; the event was not saved. {type(e).__name__}: {e}",
+        )
+
 app = FastAPI(title="NewsLens API")
 
 # Loose during development; tighten to the actual frontend origin before deploying.
@@ -69,7 +93,7 @@ def register_event(req: RegisterEventRequest):
                 (event_id, art.source, art.url, art.raw_text, art.raw_text, None),
             )
 
-    analyze_event(event_id)
+    _analyze_or_rollback(event_id)
     return {"event_id": event_id, "sources": [a.source for a in articles]}
 
 
@@ -137,7 +161,7 @@ def register_live_event(req: LiveEventRequest):
                 (event_id, art.source, art.url, art.raw_text, art.raw_text, art.lean),
             )
 
-    analyze_event(event_id)
+    _analyze_or_rollback(event_id)
     return {
         "event_id": event_id,
         "cached": False,
@@ -274,10 +298,50 @@ def get_narrative_clusters(event_id: int):
     Runs KMeans narrative clustering on all sentences for this event
     and returns grouped thematic clusters.
     """
+    if event_id in _cluster_cache:
+        return _cluster_cache[event_id]
     try:
-        return cluster_event_sentences(event_id)
+        clusters = cluster_event_sentences(event_id)
+        _cluster_cache[event_id] = clusters
+        return clusters
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/events/{event_id}/digest")
+def get_coverage_digest(event_id: int):
+    """
+    Extractive coverage digest: themes, each outlet's own sentence per theme,
+    and what each outlet did not cover. Built from stored analysis; nothing
+    is generated. Cached until the event is re-analyzed.
+    """
+    if event_id in _digest_cache:
+        return _digest_cache[event_id]
+    from analysis.digest import build_event_digest
+    try:
+        digest = build_event_digest(event_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Digest failed: {type(e).__name__}: {e}")
+    if not digest["themes"]:
+        raise HTTPException(status_code=404, detail="Event needs at least two analyzed articles")
+    _digest_cache[event_id] = digest
+    return digest
+
+
+@app.get("/events/{event_id}/llm-report")
+def get_llm_report(event_id: int):
+    """
+    Neutral multi-source report written by the local LLM (Ollama) from the
+    digest's numbered evidence sentences, with automatic grounding checks.
+    Cached by evidence + model + prompt; returns method 'unavailable' when
+    Ollama or the model is missing.
+    """
+    from analysis.framing import get_model
+    from rewriting.llm_report import write_report
+    return write_report(
+        get_coverage_digest(event_id),
+        embed=lambda texts: get_model().encode(texts, show_progress_bar=False),
+    )
 
 
 @app.get("/events/{event_id}/neutral-report")

@@ -34,4 +34,6 @@ export const api = {
   rewrites: (eventId) => request(`/events/${eventId}/rewrites`),
   clusters: (eventId) => request(`/events/${eventId}/clusters`),
   neutralReport: (eventId) => request(`/events/${eventId}/neutral-report`),
+  digest: (eventId) => request(`/events/${eventId}/digest`),
+  llmReport: (eventId) => request(`/events/${eventId}/llm-report`),
 };

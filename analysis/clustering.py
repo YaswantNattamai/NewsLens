@@ -19,7 +19,7 @@ def cluster_event_sentences(event_id: int, n_clusters: int = 4) -> list[dict]:
     # 1. Fetch articles for this event
     with get_conn() as conn:
         articles = conn.execute(
-            "SELECT id, source, clean_text FROM articles WHERE event_id = %s",
+            "SELECT id, source, clean_text FROM articles WHERE event_id = %s ORDER BY source, id",
             (event_id,),
         ).fetchall()
 

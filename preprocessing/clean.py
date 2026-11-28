@@ -9,9 +9,6 @@ Two variants are produced, for different downstream consumers:
   stopwords or lemmatizing hurts them, it doesn't help.
 - lemmatized/stopword-free: only for the TF-IDF/KeyBERT omission-topic stage.
 """
-import spacy
-from readability import Document
-
 _nlp = None
 
 
@@ -19,12 +16,14 @@ def get_nlp():
     """Lazy-load spaCy so importing this module doesn't require the model to be present."""
     global _nlp
     if _nlp is None:
+        import spacy
         _nlp = spacy.load("en_core_web_sm")
     return _nlp
 
 
 def clean_html(raw_html: str) -> str:
     """Strip boilerplate (nav, ads, footers) from a raw article page, keep the article body."""
+    from readability import Document
     return Document(raw_html).summary()
 
 
