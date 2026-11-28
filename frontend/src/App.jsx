@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { api } from "./api.js";
 import { assignSourceColors } from "./sourceColors.js";
 import EventPicker from "./components/EventPicker.jsx";
@@ -12,7 +13,6 @@ import RewritePanel from "./components/RewritePanel.jsx";
 import LlmReportPanel from "./components/LlmReportPanel.jsx";
 import ClusterPanel from "./components/ClusterPanel.jsx";
 import ArticleReader from "./components/ArticleReader.jsx";
-import DigestPanel from "./components/DigestPanel.jsx";
 import EverythingPanel from "./components/EverythingPanel.jsx";
 
 function Section({ title, children }) {
@@ -21,7 +21,7 @@ function Section({ title, children }) {
       <div className="section-head">
         <h2>{title}</h2>
       </div>
-      {children}
+      <ErrorBoundary name={title}>{children}</ErrorBoundary>
     </section>
   );
 }
@@ -47,7 +47,7 @@ export default function App() {
   const [data, setData] = useState(null); // { articles, entities, sentiment, framing, omission, bias }
   const [status, setStatus] = useState("idle"); // idle | loading | error
   const [errorMsg, setErrorMsg] = useState("");
-  // Coverage digest loads on its own (it takes a few seconds the first time).
+  // Theme data for "Everything reported" loads on its own (a few seconds the first time).
   const [digest, setDigest] = useState({ status: "idle", data: null, error: "" });
 
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function App() {
       {status === "error" && <p className="error-state">{errorMsg}</p>}
 
       {data && status === "idle" && (
-        <>
+        <Fragment key={`${eventId}-${loadCount}`}>
           <DatelineStrip
             eventLabel={eventLabel}
             articles={data.articles}
@@ -178,12 +178,6 @@ export default function App() {
           </Section>
 
           <Section
-            title="Coverage digest"
-          >
-            <DigestPanel digest={digest} sourceColors={sourceColors} />
-          </Section>
-
-          <Section
             title="Everything reported"
           >
             <EverythingPanel digest={digest} sourceColors={sourceColors} />
@@ -209,7 +203,7 @@ export default function App() {
               sourceColors={sourceColors}
             />
           </Section>
-        </>
+        </Fragment>
       )}
 
       {!data && status === "idle" && (

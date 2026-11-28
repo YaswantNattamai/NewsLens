@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import News2You from "./News2You.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import "./styles.css";
 
 // Two pages without a router dependency: /News2You (case-insensitive) is the
@@ -10,6 +11,8 @@ const isNews2You = window.location.pathname.replace(/\/+$/, "").toLowerCase() ==
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    {isNews2You ? <News2You /> : <App />}
+    <ErrorBoundary name={isNews2You ? "News2You" : "The dashboard"}>
+      {isNews2You ? <News2You /> : <App />}
+    </ErrorBoundary>
   </React.StrictMode>
 );
